@@ -1,0 +1,73 @@
+services:
+  # PostgreSQL 데이터베이스 (Keycloak 데이터 영속화)
+  postgres:
+    image: postgres:17-alpine
+    container_name: prototype-keycloak-postgres
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+    volumes:
+      - keycloak_postgres_data:/var/lib/postgresql/data
+    networks:
+      - keycloak-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 2s
+      retries: 20
+
+  # Keycloak 인증 서버
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.5
+    container_name: prototype-keycloak
+    command: start
+    environment:
+      # 관리자 계정 설정
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      # PostgreSQL 데이터베이스 설정 (데이터 영속화)
+      KC_DB: postgres
+      KC_DB_URL_HOST: postgres
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      # 프론트엔드 URL 설정
+      # KC_HOSTNAME_STRICT: "false"
+      # KC_HOSTNAME_STRICT_HTTPS: "false"
+      # KC_HOSTNAME: localhost
+      KC_HOSTNAME: http://localhost:8082
+      KC_HTTP_ENABLED: "true"
+      # 프록시 헤더 설정 (Docker 환경에서 올바른 origin 감지)
+      KC_PROXY_HEADERS: xforwarded
+      # 로그 레벨
+      KC_LOG_LEVEL: INFO
+    ports:
+      - "8082:8080"  # Keycloak HTTP 포트
+    volumes:
+      # Keycloak 데이터 영속화 (설정 파일 등)
+      - keycloak_data:/opt/keycloak/data
+      # 커스텀 테마 (선택사항)
+      # - ./themes:/opt/keycloak/themes
+    networks:
+      - keycloak-network
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/health/ready || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+volumes:
+  keycloak_data:
+  keycloak_postgres_data:
+
+networks:
+  keycloak-network:
+    driver: bridge
+
